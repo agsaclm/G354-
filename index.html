@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G354 - Sistem Absensi Digital</title>
+  <meta name="claude:search" content="Aplikasi absensi digital G354 dalam bahasa Indonesia. Peserta mengisi data diri lalu absen dengan scan QR code atau kode manual; admin membuka dashboard dengan PIN untuk menampilkan QR yang berganti tiap 60 detik, melihat rekap, mengedit, dan export CSV. Tampilan hijau mint. Nama lain: attendance app, presensi QR." />
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <!-- QRCode.js Generator -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- HTML5 QRCode Scanner -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            mint: {
+              50: '#f0fdf4',
+              100: '#dcfce7',
+              200: '#bbf7d0',
+              300: '#86efac',
+              400: '#4ade80',
+              500: '#22c55e',
+              600: '#16a34a',
+              700: '#15803d',
+              800: '#166534',
+              900: '#14532d',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 50%, #e6fffa 100%);
+      min-height: 100vh;
+    }
+    .glass-card {
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(134, 239, 172, 0.5);
+    }
+    #reader video {
+      border-radius: 0.75rem;
+      object-fit: cover;
+    }
+    .fade-in {
+      animation: fadeIn 0.25s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased">
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-4 right-4 z-50 hidden max-w-sm rounded-xl px-4 py-3 shadow-lg text-white text-sm font-medium transition-all duration-300 flex items-center gap-2.5">
+    <i id="toast-icon" class="fa-solid fa-circle-check text-lg"></i>
+    <span id="toast-msg"></span>
+  </div>
+
+  <!-- Navbar -->
+  <header class="sticky top-0 z-40 bg-white/85 backdrop-blur-md border-b border-mint-200 shadow-sm">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-mint-400 to-mint-600 text-white flex items-center justify-center shadow-md shadow-mint-200 font-extrabold text-lg">
+          G
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-extrabold text-mint-900 leading-tight tracking-tight">G354</h1>
+          <p class="text-[11px] font-medium text-mint-700 leading-none">Sistem Absensi Digital</p>
+        </div>
+      </div>
+
+      <nav class="flex bg-mint-100 p-1 rounded-xl border border-mint-200">
+        <button id="tab-peserta" onclick="switchTab('peserta')" class="px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-mint-500 text-white shadow-sm">
+          <i class="fa-solid fa-user-check mr-1.5"></i>Peserta
+        </button>
+        <button id="tab-admin" onclick="switchTab('admin')" class="px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all text-mint-800 hover:bg-mint-200/70">
+          <i class="fa-solid fa-shield-halved mr-1.5"></i>Admin
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 py-6 space-y-6">
+
+    <!-- ==================== DASHBOARD PESERTA ==================== -->
+    <section id="view-peserta" class="space-y-6 fade-in">
+
+      <!-- Banner Waktu Real-time -->
+      <div class="glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+        <div>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-mint-100 text-mint-800 mb-1">
+            <span class="w-2 h-2 rounded-full bg-mint-500 animate-pulse"></span>
+            Absensi Aktif
+          </span>
+          <h2 class="text-lg sm:text-xl font-bold text-slate-800">Dashboard Peserta</h2>
+          <p class="text-xs sm:text-sm text-slate-500">Isi data diri cukup sekali, data otomatis tersimpan di HP Anda.</p>
+        </div>
+        <div class="bg-mint-50 border border-mint-200 rounded-xl px-4 py-2.5 text-left sm:text-right shrink-0">
+          <div id="live-date" class="text-xs font-semibold text-mint-700">-</div>
+          <div id="live-time" class="text-xl font-extrabold text-mint-900 tabular-nums">00:00:00</div>
+        </div>
+      </div>
+
+      <!-- Form Data Diri (Tampil jika belum tersimpan / sedang edit profil) -->
+      <div id="profile-form-card" class="glass-card rounded-2xl p-5 sm:p-6 shadow-sm">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold text-mint-900 flex items-center gap-2">
+            <i class="fa-solid fa-id-card text-mint-600"></i>
+            Data Diri Peserta
+          </h3>
+          <button id="btn-cancel-edit-profile" onclick="cancelEditProfile()" class="hidden text-xs font-semibold text-slate-500 hover:text-slate-700">
+            Batal
+          </button>
+        </div>
+        <form id="profile-form" onsubmit="saveProfile(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nama Lengkap</label>
+            <input type="text" id="p-nama" required maxlength="100" placeholder="Contoh: Budi Santoso"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-mint-200 bg-white focus:outline-none focus:ring-2 focus:ring-mint-400 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1.5">Alamat</label>
+            <input type="text" id="p-alamat" required maxlength="200" placeholder="Contoh: Jl. Merdeka No. 10, Yogyakarta"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-mint-200 bg-white focus:outline-none focus:ring-2 focus:ring-mint-400 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1.5">Jenis Kelamin</label>
+            <select id="p-jk" required
+              class="w-full px-3.5 py-2.5 rounded-xl border border-mint-200 bg-white focus:outline-none focus:ring-2 focus:ring-mint-400 text-sm">
+              <option value="">-- Pilih Jenis Kelamin --</option>
+              <option value="Laki-laki">Laki-laki</option>
+              <option value="Perempuan">Perempuan</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1.5">Status</label>
+            <select id="p-status" required
+              class="w-full px-3.5 py-2.5 rounded-xl border border-mint-200 bg-white focus:outline-none focus:ring-2 focus:ring-mint-400 text-sm">
+              <option value="">-- Pilih Status --</option>
+              <option value="Peserta">Peserta</option>
+              <option value="Panitia">Panitia</option>
+              <option value="Tamu">Tamu</option>
+              <option value="Admin">Admin</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2 pt-1">
+            <button type="submit"
+              class="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-mint-500 to-mint-600 hover:from-mint-600 hover:to-mint-700 text-white font-semibold text-sm shadow-md shadow-mint-200 transition-all">
+              <i class="fa-solid fa-floppy-disk mr-1.5"></i>Simpan Data Diri
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Kartu Profil Tersimpan & Scan Barcode (Tampil jika profil sudah ada) -->
+      <div id="profile-saved-card" class="hidden space-y-5">
+        <div class="glass-card rounded-2xl p-5 sm:p-6 shadow-sm">
+          <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-mint-100">
+            <div class="flex items-start gap-3.5">
+              <div class="w-12 h-12 rounded-2xl bg-mint-100 text-mint-700 flex items-center justify-center text-xl font-bold shrink-0">
+                <i class="fa-solid fa-user"></i>
+              </div>
+              <div>
+                <h3 id="disp-nama" class="text-lg font-extrabold text-slate-800"></h3>
+                <p id="disp-alamat" class="text-sm text-slate-600 mt-0.5"><i class="fa-solid fa-location-dot text-mint-500 mr-1"></i></p>
+                <div class="flex flex-wrap gap-2 mt-2">
+                  <span id="disp-jk" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-mint-100 text-mint-800"></span>
+                  <span id="disp-status" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-600 text-white"></span>
+                </div>
+              </div>
+            </div>
+            <button onclick="openEditProfile()"
+              class="self-start px-3.5 py-1.5 rounded-xl border border-mint-300 text-mint-800 hover:bg-mint-100 text-xs font-semibold transition-all">
+              <i class="fa-solid fa-pen-to-square mr-1"></i>Ubah Data Diri
+            </button>
+          </div>
+
+          <!-- Status Absen Hari Ini -->
+          <div id="attendance-status-banner" class="hidden mt-4 p-3.5 rounded-xl bg-mint-50 border border-mint-300 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-full bg-mint-500 text-white flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-check"></i>
+            </div>
+            <div class="text-sm">
+              <p class="font-bold text-mint-900">Anda sudah berhasil absen hari ini!</p>
+              <p id="last-checkin-info" class="text-xs text-mint-700"></p>
+            </div>
+          </div>
+
+          <!-- Area Scan & Input Manual -->
+          <div id="checkin-area" class="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="bg-mint-50/70 border border-mint-200 rounded-xl p-4 flex flex-col justify-between">
+              <div>
+                <h4 class="text-sm font-bold text-mint-900 mb-1"><i class="fa-solid fa-qrcode mr-1.5"></i>Scan Barcode Absensi</h4>
+                <p class="text-xs text-slate-500 mb-3">Arahkan kamera HP ke QR Code yang tampil di layar Dashboard Admin.</p>
+              </div>
+              <button id="btn-toggle-scanner" onclick="toggleScanner()"
+                class="w-full py-2.5 rounded-xl bg-mint-600 hover:bg-mint-700 text-white font-semibold text-sm shadow-sm transition-all">
+                <i class="fa-solid fa-camera mr-1.5"></i>Buka Kamera Scanner
+              </button>
+            </div>
+
+            <div class="bg-white border border-mint-200 rounded-xl p-4">
+              <h4 class="text-sm font-bold text-mint-900 mb-1"><i class="fa-solid fa-keyboard mr-1.5"></i>Atau Masukkan Kode Manual</h4>
+              <p class="text-xs text-slate-500 mb-3">Masukkan kode yang tertera di bawah QR Code Admin (contoh: G354-XXXXXX).</p>
+              <div class="flex gap-2">
+                <input type="text" id="manual-code-input" placeholder="G354-XXXXXX"
+                  class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-mint-200 text-sm uppercase font-mono focus:outline-none focus:ring-2 focus:ring-mint-400" />
+                <button onclick="submitManualCode()"
+                  class="px-4 py-2 rounded-xl bg-mint-500 hover:bg-mint-600 text-white font-semibold text-sm shrink-0 transition-all">
+                  Absen
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Container Kamera QR Scanner -->
+          <div id="scanner-wrapper" class="hidden mt-4 p-3 rounded-xl bg-slate-900/5 border border-mint-200">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold text-mint-900"><i class="fa-solid fa-video mr-1"></i>Kamera Aktif - Posisikan QR di dalam kotak</span>
+              <button onclick="stopScanner()" class="text-xs font-semibold text-rose-600 hover:underline">Tutup</button>
+            </div>
+            <div id="reader" class="w-full max-w-sm mx-auto overflow-hidden rounded-xl"></div>
+          </div>
+        </div>
+
+        <!-- Rekap Read-Only Peserta (Muncul otomatis setelah peserta berhasil absen) -->
+        <div id="peserta-recap-card" class="hidden glass-card rounded-2xl p-5 sm:p-6 shadow-sm fade-in">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 class="text-base font-bold text-mint-900 flex items-center gap-2">
+                <i class="fa-solid fa-clipboard-list text-mint-600"></i>
+                Rekap Peserta yang Sudah Absen Hari Ini
+              </h3>
+              <p class="text-xs text-slate-500">Mode lihat saja (Read-Only). Hanya Admin yang dapat mengedit data.</p>
+            </div>
+            <span id="peserta-recap-count" class="self-start sm:self-auto px-3 py-1 rounded-full bg-mint-100 text-mint-800 text-xs font-bold">
+              0 Peserta
+            </span>
+          </div>
+          <div class="overflow-x-auto rounded-xl border border-mint-200">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="bg-mint-100/80 text-mint-900 text-xs uppercase tracking-wider">
+                  <th class="px-3.5 py-2.5 font-bold">No</th>
+                  <th class="px-3.5 py-2.5 font-bold">Nama</th>
+                  <th class="px-3.5 py-2.5 font-bold">Alamat</th>
+                  <th class="px-3.5 py-2.5 font-bold">JK</th>
+                  <th class="px-3.5 py-2.5 font-bold">Status</th>
+                  <th class="px-3.5 py-2.5 font-bold">Tanggal & Waktu</th>
+                </tr>
+              </thead>
+              <tbody id="peserta-recap-tbody" class="divide-y divide-mint-100 bg-white text-xs sm:text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== DASHBOARD ADMIN ==================== -->
+    <section id="view-admin" class="hidden space-y-6 fade-in">
+
+      <!-- Layar Kunci PIN Admin -->
+      <div id="admin-lock-screen" class="max-w-md mx-auto glass-card rounded-2xl p-6 sm:p-8 shadow-md text-center mt-6">
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-mint-400 to-mint-600 text-white flex items-center justify-center text-2xl shadow-lg shadow-mint-200 mb-4">
+          <i class="fa-solid fa-lock"></i>
+        </div>
+        <h2 class="text-xl font-extrabold text-mint-900">Akses Dashboard Admin</h2>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1 mb-5">Masukkan PIN keamanan untuk membuka QR Code & rekap data absensi.</p>
+        <form onsubmit="verifyAdminPin(event)" class="space-y-3">
+          <input type="password" id="admin-pin-input" inputmode="numeric" maxlength="32" autocomplete="off" placeholder="Masukkan PIN Admin"
+            class="w-full px-4 py-3 rounded-xl border border-mint-300 bg-white text-center text-lg font-bold tracking-[0.3em] focus:outline-none focus:ring-2 focus:ring-mint-500" />
+          <p id="pin-error-msg" class="hidden text-xs font-semibold text-rose-600">PIN salah! Silakan coba lagi.</p>
+          <button type="submit"
+            class="w-full py-3 rounded-xl bg-gradient-to-r from-mint-500 to-mint-600 hover:from-mint-600 hover:to-mint-700 text-white font-bold text-sm shadow-md shadow-mint-200 transition-all">
+            <i class="fa-solid fa-unlock-keyhole mr-1.5"></i>Buka Dashboard Admin
+          </button>
+        </form>
+      </div>
+
+      <!-- Konten Utama Admin (Terbuka setelah PIN benar) -->
+      <div id="admin-content" class="hidden space-y-6">
+
+        <!-- Header Admin -->
+        <div class="glass-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+          <div>
+            <h2 class="text-lg sm:text-xl font-extrabold text-mint-900 flex items-center gap-2">
+              <i class="fa-solid fa-shield-halved text-mint-600"></i>
+              Dashboard Admin G354
+            </h2>
+            <p class="text-xs text-slate-500">Kelola barcode dinamis 60 detik dan rekap seluruh peserta.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="exportCSV()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-all">
+              <i class="fa-solid fa-file-csv mr-1.5"></i>Export CSV
+            </button>
+            <button onclick="lockAdmin()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all">
+              <i class="fa-solid fa-right-from-bracket mr-1.5"></i>Kunci
+            </button>
+          </div>
+        </div>
+
+        <!-- Baris Atas: QR Code Dinamis & Statistik -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <!-- QR Code Card -->
+          <div class="glass-card rounded-2xl p-5 shadow-sm flex flex-col items-center text-center">
+            <div class="w-full flex items-center justify-between mb-3">
+              <span class="text-xs font-bold text-mint-800 uppercase tracking-wider">Barcode Absensi</span>
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-mint-100 text-mint-800 text-xs font-bold">
+                <i class="fa-solid fa-rotate text-[10px] animate-spin" style="animation-duration: 3s;"></i>
+                <span id="qr-countdown">60</span>d
+              </span>
+            </div>
+
+            <div class="p-3 bg-white rounded-2xl border-2 border-mint-200 shadow-inner">
+              <div id="qrcode-container" class="flex items-center justify-center"></div>
+            </div>
+
+            <!-- Progress bar 60 detik -->
+            <div class="w-full h-2 bg-mint-100 rounded-full overflow-hidden mt-3">
+              <div id="qr-progress-bar" class="h-full bg-gradient-to-r from-mint-400 to-mint-600 transition-all duration-1000 ease-linear" style="width: 100%"></div>
+            </div>
+
+            <div class="mt-3 w-full bg-mint-50 border border-mint-200 rounded-xl px-3 py-2 flex items-center justify-between">
+              <span class="text-xs text-slate-500 font-medium">Kode Manual:</span>
+              <button onclick="copyManualCode()" class="font-mono font-extrabold text-sm text-mint-800 hover:text-mint-600 flex items-center gap-1.5" title="Klik untuk salin">
+                <span id="admin-manual-code">G354------</span>
+                <i class="fa-regular fa-copy text-xs"></i>
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-2">QR otomatis berganti setiap 60 detik.</p>
+          </div>
+
+          <!-- Statistik Ringkas -->
+          <div class="lg:col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-3 content-start">
+            <div class="glass-card rounded-2xl p-4 shadow-sm border-l-4 border-l-mint-500">
+              <p class="text-xs font-semibold text-slate-500">Total Hadir</p>
+              <p id="stat-total" class="text-2xl sm:text-3xl font-extrabold text-mint-900 mt-1">0</p>
+            </div>
+            <div class="glass-card rounded-2xl p-4 shadow-sm border-l-4 border-l-emerald-500">
+              <p class="text-xs font-semibold text-slate-500">Peserta</p>
+              <p id="stat-peserta" class="text-2xl sm:text-3xl font-extrabold text-emerald-700 mt-1">0</p>
+            </div>
+            <div class="glass-card rounded-2xl p-4 shadow-sm border-l-4 border-l-teal-500">
+              <p class="text-xs font-semibold text-slate-500">Panitia</p>
+              <p id="stat-panitia" class="text-2xl sm:text-3xl font-extrabold text-teal-700 mt-1">0</p>
+            </div>
+            <div class="glass-card rounded-2xl p-4 shadow-sm border-l-4 border-l-lime-500">
+              <p class="text-xs font-semibold text-slate-500">Tamu / Admin</p>
+              <p id="stat-lain" class="text-2xl sm:text-3xl font-extrabold text-lime-700 mt-1">0</p>
+            </div>
+
+            <!-- Info Singkat -->
+            <div class="col-span-2 sm:col-span-4 glass-card rounded-2xl p-4 shadow-sm bg-mint-50/60">
+              <h4 class="text-xs font-bold text-mint-800 uppercase tracking-wider mb-1.5">
+                <i class="fa-solid fa-circle-info mr-1"></i>Panduan Cepat
+              </h4>
+              <ul class="text-xs text-slate-600 space-y-1 list-disc list-inside">
+                <li>Tampilkan QR Code ini di layar/proyektor agar peserta bisa langsung melakukan scan.</li>
+                <li>Kode dibuat dan diperiksa di server. Satu HP dan satu orang hanya bisa absen sekali sehari.</li>
+                <li>Gunakan kolom pencarian di bawah untuk memfilter berdasarkan <b>nama</b>, <b>alamat</b>, <b>jenis kelamin</b>, atau <b>hari/tanggal</b>.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tabel Rekap Admin + Pencarian -->
+        <div class="glass-card rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h3 class="text-base font-bold text-mint-900">
+              <i class="fa-solid fa-table-list text-mint-600 mr-1.5"></i>Rekap Absensi Peserta
+              <span class="block text-xs font-medium text-slate-500 mt-0.5">Tersimpan langsung di Google Sheets</span>
+            </h3>
+            <div class="relative w-full sm:w-80">
+              <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+              <input type="text" id="admin-search" oninput="renderAdminTable()"
+                placeholder="Cari nama, alamat, JK, hari/tanggal..."
+                class="w-full pl-9 pr-4 py-2 rounded-xl border border-mint-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-mint-400" />
+            </div>
+          </div>
+
+          <div class="overflow-x-auto rounded-xl border border-mint-200">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="bg-mint-100 text-mint-900 text-xs uppercase tracking-wider">
+                  <th class="px-3.5 py-2.5 font-bold">No</th>
+                  <th class="px-3.5 py-2.5 font-bold">Nama</th>
+                  <th class="px-3.5 py-2.5 font-bold">Alamat</th>
+                  <th class="px-3.5 py-2.5 font-bold">Jenis Kelamin</th>
+                  <th class="px-3.5 py-2.5 font-bold">Status</th>
+                  <th class="px-3.5 py-2.5 font-bold">Hari, Tanggal & Waktu</th>
+                  <th class="px-3.5 py-2.5 font-bold text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="admin-recap-tbody" class="divide-y divide-mint-100 bg-white text-xs sm:text-sm"></tbody>
+            </table>
+          </div>
+          <div class="flex justify-end">
+            <button onclick="clearAllAttendance()" class="text-xs font-semibold text-rose-600 hover:underline">
+              <i class="fa-solid fa-trash-can mr-1"></i>Hapus Semua Data Absensi
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Edit Data (Admin) -->
+  <div id="edit-modal" class="fixed inset-0 z-50 hidden bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-mint-200 fade-in">
+      <h3 class="text-lg font-extrabold text-mint-900 mb-4">Edit Data Absensi</h3>
+      <form onsubmit="saveAdminEdit(event)" class="space-y-3">
+        <input type="hidden" id="edit-id" />
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Nama</label>
+          <input type="text" id="edit-nama" required maxlength="100" class="w-full px-3 py-2 rounded-xl border border-mint-200 text-sm focus:ring-2 focus:ring-mint-400 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Alamat</label>
+          <input type="text" id="edit-alamat" required maxlength="200" class="w-full px-3 py-2 rounded-xl border border-mint-200 text-sm focus:ring-2 focus:ring-mint-400 focus:outline-none" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Jenis Kelamin</label>
+            <select id="edit-jk" required class="w-full px-3 py-2 rounded-xl border border-mint-200 text-sm focus:ring-2 focus:ring-mint-400 focus:outline-none">
+              <option value="Laki-laki">Laki-laki</option>
+              <option value="Perempuan">Perempuan</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Status</label>
+            <select id="edit-status" required class="w-full px-3 py-2 rounded-xl border border-mint-200 text-sm focus:ring-2 focus:ring-mint-400 focus:outline-none">
+              <option value="Peserta">Peserta</option>
+              <option value="Panitia">Panitia</option>
+              <option value="Tamu">Tamu</option>
+              <option value="Admin">Admin</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-3">
+          <button type="button" onclick="closeEditModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold">Batal</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-mint-600 hover:bg-mint-700 text-white text-sm font-semibold">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Dialog konfirmasi (pengganti confirm() bawaan browser) -->
+  <dialog id="confirm-dialog" class="rounded-2xl max-w-sm p-6 shadow-xl border border-mint-200 backdrop:bg-slate-900/40">
+    <form method="dialog">
+      <p id="confirm-msg" class="text-sm font-semibold text-slate-800 mb-5"></p>
+      <div class="flex justify-end gap-2">
+        <button value="no" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold">Batal</button>
+        <button value="yes" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold">Hapus</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    // Tempel URL aplikasi web dari Google Apps Script (berakhiran /exec) di antara tanda kutip.
+    const API_URL = 'https://script.google.com/macros/s/AKfycbyzIhWfXnSbi7HlMMjyNrbxKsMy-MT7JrMonntGC6E2IKjnuTl7ABpjgUKkTnKoZt4N/exec';
+
+    const STORAGE_TOKEN = 'g354_admin_token';
+    const STORAGE_PROFILE = 'g354_user_profile';
+    const STORAGE_DEVICE = 'g354_device_id';
+
+    let html5QrScanner = null;
+    let isScannerRunning = false;
+    let isAdminUnlocked = false;
+    let adminRecords = [];
+    let qrDeadline = 0;
+    let qrLoading = false;
+    let isSubmitting = false;
+
+    // ==================== UTILITAS ====================
+    function showToast(msg, type = 'success') {
+      const toast = document.getElementById('toast');
+      const icon = document.getElementById('toast-icon');
+      const text = document.getElementById('toast-msg');
+      text.textContent = msg;
+      toast.className = 'fixed top-4 right-4 z-50 max-w-sm rounded-xl px-4 py-3 shadow-lg text-white text-sm font-medium transition-all duration-300 flex items-center gap-2.5 fade-in';
+      if (type === 'success') {
+        toast.classList.add('bg-emerald-600');
+        icon.className = 'fa-solid fa-circle-check text-lg';
+      } else if (type === 'error') {
+        toast.classList.add('bg-rose-600');
+        icon.className = 'fa-solid fa-circle-exclamation text-lg';
+      } else {
+        toast.classList.add('bg-mint-700');
+        icon.className = 'fa-solid fa-circle-info text-lg';
+      }
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 3200);
+    }
+
+    function askConfirm(msg) {
+      const d = document.getElementById('confirm-dialog');
+      document.getElementById('confirm-msg').textContent = msg;
+      d.returnValue = 'no';
+      d.showModal();
+      return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'yes'), { once: true }));
+    }
+
+    function getProfile() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_PROFILE));
+      } catch {
+        return null;
+      }
+    }
+
+    function getDeviceId() {
+      let id = localStorage.getItem(STORAGE_DEVICE);
+      if (!id) {
+        id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+        localStorage.setItem(STORAGE_DEVICE, id);
+      }
+      return id;
+    }
+
+    async function api(method, path, data) {
+      if (!API_URL.startsWith('http')) throw new Error('Website belum terhubung ke Google Sheets.');
+      // Dikirim sebagai teks biasa karena Apps Script tidak melayani preflight CORS.
+      const body = JSON.stringify({
+        aksi: `${method} ${path}`, perangkat: getDeviceId(), token: sessionStorage.getItem(STORAGE_TOKEN), data
+      });
+      let out;
+      for (let i = 0; !out; i++) {
+        try {
+          out = await (await fetch(API_URL, { method: 'POST', body })).json();
+        } catch {
+          if (i === 2) throw new Error('Server tidak bisa dihubungi. Periksa internet Anda lalu coba lagi.');
+          await new Promise(res => setTimeout(res, 1000 + Math.random() * 2000));
+        }
+      }
+      if (out.status !== 200) {
+        if (out.status === 401) showLockScreen();
+        throw Object.assign(new Error(out.error || 'Server sedang bermasalah. Coba lagi.'), { status: out.status });
+      }
+      return out;
+    }
+
+    const TZ = 'Asia/Jakarta';
+    function formatTanggalIndo(dateObj) {
+      return dateObj.toLocaleDateString('id-ID', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
+
+    function formatWaktuIndo(dateObj) {
+      return dateObj.toLocaleTimeString('id-ID', { timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).replace(/\./g, ':');
+    }
+
+    const withTime = r => {
+      const d = new Date(r.timestamp);
+      return { ...r, hariTanggal: formatTanggalIndo(d), waktu: formatWaktuIndo(d) };
+    };
+
+    // ==================== JAM & QR (kode dibuat di server) ====================
+    function updateClocks() {
+      const now = new Date();
+      document.getElementById('live-date').textContent = formatTanggalIndo(now);
+      document.getElementById('live-time').textContent = formatWaktuIndo(now);
+      if (!isAdminUnlocked) return;
+
+      const sec = Math.max(0, Math.ceil((qrDeadline - performance.now()) / 1000));
+      document.getElementById('qr-countdown').textContent = sec;
+      document.getElementById('qr-progress-bar').style.width = `${(sec / 60) * 100}%`;
+      if (sec === 0) loadQR();
+    }
+
+    async function loadQR() {
+      if (qrLoading) return;
+      qrLoading = true;
+      try {
+        const { code, expiresIn } = await api('GET', '/admin/qr');
+        qrDeadline = performance.now() + expiresIn;
+        renderAdminQRCode(code);
+        loadAdminRecords();
+      } catch (e) {
+        qrDeadline = performance.now() + 5000;
+        document.getElementById('qrcode-container').textContent = 'QR belum bisa dimuat, mencoba lagi...';
+        document.getElementById('admin-manual-code').textContent = 'G354-------';
+      } finally {
+        qrLoading = false;
+      }
+    }
+
+    function renderAdminQRCode(token) {
+      const container = document.getElementById('qrcode-container');
+      document.getElementById('admin-manual-code').textContent = token;
+      container.innerHTML = '';
+      new QRCode(container, {
+        text: token,
+        width: 190,
+        height: 190,
+        colorDark: '#14532d',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.H
+      });
+    }
+
+    function copyManualCode() {
+      const code = document.getElementById('admin-manual-code').textContent;
+      navigator.clipboard?.writeText(code).then(() => {
+        showToast(`Kode ${code} disalin!`, 'info');
+      }).catch(() => {
+        showToast(`Kode saat ini: ${code}`, 'info');
+      });
+    }
+
+    // ==================== NAVIGASI TAB ====================
+    function switchTab(tab) {
+      stopScanner();
+      const vPeserta = document.getElementById('view-peserta');
+      const vAdmin = document.getElementById('view-admin');
+      const tPeserta = document.getElementById('tab-peserta');
+      const tAdmin = document.getElementById('tab-admin');
+
+      if (tab === 'peserta') {
+        vPeserta.classList.remove('hidden');
+        vAdmin.classList.add('hidden');
+        tPeserta.className = 'px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-mint-500 text-white shadow-sm';
+        tAdmin.className = 'px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all text-mint-800 hover:bg-mint-200/70';
+        renderPesertaView();
+      } else {
+        vPeserta.classList.add('hidden');
+        vAdmin.classList.remove('hidden');
+        tAdmin.className = 'px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-mint-500 text-white shadow-sm';
+        tPeserta.className = 'px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all text-mint-800 hover:bg-mint-200/70';
+        if (!isAdminUnlocked && sessionStorage.getItem(STORAGE_TOKEN)) {
+          // Sesi admin yang masih berlaku langsung dibuka tanpa PIN.
+          api('GET', '/admin/qr').then(openAdmin, () => {});
+        }
+      }
+    }
+
+    // ==================== DASHBOARD PESERTA ====================
+    function renderPesertaView() {
+      const profile = getProfile();
+      const formCard = document.getElementById('profile-form-card');
+      const savedCard = document.getElementById('profile-saved-card');
+      formCard.classList.toggle('hidden', !!profile);
+      savedCard.classList.toggle('hidden', !profile);
+      if (!profile) {
+        document.getElementById('btn-cancel-edit-profile').classList.add('hidden');
+        return;
+      }
+      document.getElementById('disp-nama').textContent = profile.nama;
+      document.getElementById('disp-alamat').innerHTML = `<i class="fa-solid fa-location-dot text-mint-500 mr-1.5"></i>${escapeHtml(profile.alamat)}`;
+      document.getElementById('disp-jk').textContent = profile.jk;
+      document.getElementById('disp-status').textContent = profile.status;
+      loadCheckinStatus();
+    }
+
+    async function loadCheckinStatus() {
+      try {
+        const { record, records } = await api('GET', '/me');
+        document.getElementById('attendance-status-banner').classList.toggle('hidden', !record);
+        document.getElementById('peserta-recap-card').classList.toggle('hidden', !record);
+        document.getElementById('checkin-area').classList.toggle('hidden', !!record);
+        if (!record) return;
+        const r = withTime(record);
+        document.getElementById('last-checkin-info').textContent = `Tercatat atas nama ${r.nama}: ${r.hariTanggal}, pukul ${r.waktu}`;
+        renderPesertaRecap(records.map(withTime));
+      } catch (e) {
+        showToast(e.message, 'error');
+      }
+    }
+
+    function saveProfile(e) {
+      e.preventDefault();
+      const profile = {
+        nama: document.getElementById('p-nama').value.trim(),
+        alamat: document.getElementById('p-alamat').value.trim(),
+        jk: document.getElementById('p-jk').value,
+        status: document.getElementById('p-status').value
+      };
+      localStorage.setItem(STORAGE_PROFILE, JSON.stringify(profile));
+      showToast('Data diri berhasil disimpan di HP Anda!');
+      renderPesertaView();
+    }
+
+    function openEditProfile() {
+      const profile = getProfile();
+      if (!profile) return;
+      document.getElementById('p-nama').value = profile.nama;
+      document.getElementById('p-alamat').value = profile.alamat;
+      document.getElementById('p-jk').value = profile.jk;
+      document.getElementById('p-status').value = profile.status;
+      document.getElementById('btn-cancel-edit-profile').classList.remove('hidden');
+      document.getElementById('profile-form-card').classList.remove('hidden');
+      document.getElementById('profile-saved-card').classList.add('hidden');
+    }
+
+    function cancelEditProfile() {
+      renderPesertaView();
+    }
+
+    // ==================== SCANNER & ABSENSI ====================
+    async function toggleScanner() {
+      if (isScannerRunning) {
+        stopScanner();
+        return;
+      }
+      const wrapper = document.getElementById('scanner-wrapper');
+      wrapper.classList.remove('hidden');
+
+      html5QrScanner = new Html5Qrcode('reader');
+      try {
+        await html5QrScanner.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          (decodedText) => {
+            stopScanner();
+            processAttendance(decodedText);
+          },
+          () => {}
+        );
+        isScannerRunning = true;
+        document.getElementById('btn-toggle-scanner').innerHTML = '<i class="fa-solid fa-stop mr-1.5"></i>Hentikan Kamera';
+      } catch (err) {
+        wrapper.classList.add('hidden');
+        showToast('Tidak dapat mengakses kamera. Gunakan izin kamera HTTPS atau input kode manual.', 'error');
+      }
+    }
+
+    async function stopScanner() {
+      if (html5QrScanner && isScannerRunning) {
+        try {
+          await html5QrScanner.stop();
+          html5QrScanner.clear();
+        } catch {}
+      }
+      isScannerRunning = false;
+      document.getElementById('scanner-wrapper').classList.add('hidden');
+      const btn = document.getElementById('btn-toggle-scanner');
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-camera mr-1.5"></i>Buka Kamera Scanner';
+    }
+
+    function submitManualCode() {
+      const input = document.getElementById('manual-code-input');
+      if (!input.value.trim()) {
+        showToast('Masukkan kode absensi terlebih dahulu!', 'error');
+        return;
+      }
+      processAttendance(input.value.trim());
+      input.value = '';
+    }
+
+    async function processAttendance(code) {
+      const profile = getProfile();
+      if (!profile) {
+        showToast('Isi data diri terlebih dahulu!', 'error');
+        return;
+      }
+      if (isSubmitting) return;
+      isSubmitting = true;
+      try {
+        showToast('Mengirim absensi...', 'info');
+        await api('POST', '/checkin', { ...profile, code });
+        showToast(`Absensi berhasil atas nama ${profile.nama}!`);
+        loadCheckinStatus();
+      } catch (e) {
+        showToast(e.message, 'error');
+        if (e.status === 409) loadCheckinStatus();
+      } finally {
+        isSubmitting = false;
+      }
+    }
+
+    function renderPesertaRecap(records) {
+      const tbody = document.getElementById('peserta-recap-tbody');
+      document.getElementById('peserta-recap-count').textContent = `${records.length} Data`;
+
+      if (records.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-slate-400">Belum ada data absensi.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = records.map((r, i) => `
+        <tr class="hover:bg-mint-50/60 transition-colors">
+          <td class="px-3.5 py-2.5 text-slate-500">${i + 1}</td>
+          <td class="px-3.5 py-2.5 font-semibold text-slate-800">${escapeHtml(r.nama)}</td>
+          <td class="px-3.5 py-2.5 text-slate-600">${escapeHtml(r.alamat)}</td>
+          <td class="px-3.5 py-2.5 text-slate-600">${escapeHtml(r.jk)}</td>
+          <td class="px-3.5 py-2.5">
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-mint-100 text-mint-800">${escapeHtml(r.status)}</span>
+          </td>
+          <td class="px-3.5 py-2.5 text-slate-600 whitespace-nowrap">${escapeHtml(r.hariTanggal)}<br><span class="text-xs font-semibold text-mint-700">${escapeHtml(r.waktu)}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    // ==================== DASHBOARD ADMIN ====================
+    async function verifyAdminPin(e) {
+      e.preventDefault();
+      const pinInput = document.getElementById('admin-pin-input');
+      const errMsg = document.getElementById('pin-error-msg');
+      const pin = pinInput.value;
+      pinInput.value = '';
+      try {
+        showToast('Memeriksa PIN...', 'info');
+        const { token } = await api('POST', '/admin/login', { pin });
+        sessionStorage.setItem(STORAGE_TOKEN, token);
+        errMsg.classList.add('hidden');
+        openAdmin();
+        showToast('Berhasil masuk ke Dashboard Admin!');
+      } catch (err) {
+        errMsg.textContent = err.message;
+        errMsg.classList.remove('hidden');
+        pinInput.focus();
+      }
+    }
+
+    function openAdmin() {
+      isAdminUnlocked = true;
+      document.getElementById('admin-lock-screen').classList.add('hidden');
+      document.getElementById('admin-content').classList.remove('hidden');
+      loadQR();
+    }
+
+    function showLockScreen() {
+      isAdminUnlocked = false;
+      sessionStorage.removeItem(STORAGE_TOKEN);
+      adminRecords = [];
+      document.getElementById('admin-recap-tbody').innerHTML = '';
+      document.getElementById('admin-lock-screen').classList.remove('hidden');
+      document.getElementById('admin-content').classList.add('hidden');
+    }
+
+    function lockAdmin() {
+      showLockScreen();
+      showToast('Dashboard Admin dikunci.', 'info');
+    }
+
+    async function loadAdminRecords() {
+      if (!isAdminUnlocked) return;
+      try {
+        const { records } = await api('GET', '/admin/records');
+        if (!isAdminUnlocked) return;
+        adminRecords = records.map(withTime);
+        renderAdminTable();
+        updateStats();
+      } catch (e) {
+        showToast(e.message, 'error');
+      }
+    }
+
+    // Jalankan perubahan data admin, lalu muat ulang tabel dari server.
+    async function adminAction(method, path, data, msg, type) {
+      try {
+        await api(method, path, data);
+        await loadAdminRecords();
+        showToast(msg, type);
+        return true;
+      } catch (e) {
+        showToast(e.message, 'error');
+        return false;
+      }
+    }
+
+    function updateStats() {
+      const records = adminRecords;
+      document.getElementById('stat-total').textContent = records.length;
+      document.getElementById('stat-peserta').textContent = records.filter(r => r.status === 'Peserta').length;
+      document.getElementById('stat-panitia').textContent = records.filter(r => r.status === 'Panitia').length;
+      document.getElementById('stat-lain').textContent = records.filter(r => r.status === 'Tamu' || r.status === 'Admin').length;
+    }
+
+    function renderAdminTable() {
+      const records = adminRecords;
+      const q = (document.getElementById('admin-search').value || '').toLowerCase().trim();
+
+      const filtered = records.filter(r => {
+        if (!q) return true;
+        return r.nama.toLowerCase().includes(q) ||
+               r.alamat.toLowerCase().includes(q) ||
+               r.jk.toLowerCase().includes(q) ||
+               r.status.toLowerCase().includes(q) ||
+               r.hariTanggal.toLowerCase().includes(q) ||
+               r.waktu.toLowerCase().includes(q);
+      });
+
+      const tbody = document.getElementById('admin-recap-tbody');
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 text-slate-400">Tidak ada data absensi yang cocok.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map((r, i) => `
+        <tr class="hover:bg-mint-50/70 transition-colors">
+          <td class="px-3.5 py-2.5 text-slate-500">${i + 1}</td>
+          <td class="px-3.5 py-2.5 font-semibold text-slate-800">${escapeHtml(r.nama)}</td>
+          <td class="px-3.5 py-2.5 text-slate-600">${escapeHtml(r.alamat)}</td>
+          <td class="px-3.5 py-2.5 text-slate-600">${escapeHtml(r.jk)}</td>
+          <td class="px-3.5 py-2.5">
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-mint-100 text-mint-800">${escapeHtml(r.status)}</span>
+          </td>
+          <td class="px-3.5 py-2.5 text-slate-600 whitespace-nowrap">${escapeHtml(r.hariTanggal)}<br><span class="text-xs font-semibold text-mint-700">${escapeHtml(r.waktu)}</span></td>
+          <td class="px-3.5 py-2.5 text-center whitespace-nowrap">
+            <button onclick="openEditModal('${r.id}')" class="p-1.5 rounded-lg text-mint-700 hover:bg-mint-100" title="Edit">
+              <i class="fa-solid fa-pen-to-square"></i>
+            </button>
+            <button onclick="deleteRecord('${r.id}')" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 ml-1" title="Hapus">
+              <i class="fa-solid fa-trash-can"></i>
+            </button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function openEditModal(id) {
+      const record = adminRecords.find(r => r.id === id);
+      if (!record) return;
+      document.getElementById('edit-id').value = record.id;
+      document.getElementById('edit-nama').value = record.nama;
+      document.getElementById('edit-alamat').value = record.alamat;
+      document.getElementById('edit-jk').value = record.jk;
+      document.getElementById('edit-status').value = record.status;
+      document.getElementById('edit-modal').classList.remove('hidden');
+    }
+
+    function closeEditModal() {
+      document.getElementById('edit-modal').classList.add('hidden');
+    }
+
+    async function saveAdminEdit(e) {
+      e.preventDefault();
+      const val = id => document.getElementById(id).value.trim();
+      const ok = await adminAction('PUT', '/admin/records/' + val('edit-id'),
+        { nama: val('edit-nama'), alamat: val('edit-alamat'), jk: val('edit-jk'), status: val('edit-status') },
+        'Data berhasil diperbarui!');
+      if (ok) closeEditModal();
+    }
+
+    async function deleteRecord(id) {
+      if (!await askConfirm('Hapus data absensi ini?')) return;
+      adminAction('DELETE', '/admin/records/' + id, null, 'Data berhasil dihapus.', 'info');
+    }
+
+    async function clearAllAttendance() {
+      if (!await askConfirm('Yakin ingin menghapus SELURUH data absensi, termasuk yang ada di Google Sheets? Tindakan ini tidak dapat dibatalkan.')) return;
+      adminAction('DELETE', '/admin/records', null, 'Semua data absensi telah dibersihkan.', 'info');
+    }
+
+    async function saveFile(filename, text) {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    }
+
+    async function exportCSV() {
+      if (adminRecords.length === 0) {
+        showToast('Belum ada data untuk di-export!', 'error');
+        return;
+      }
+      // Awalan ' mencegah isi yang diawali = + - @ dijalankan sebagai rumus di Excel.
+      const cell = v => `"${String(v).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
+      const headers = ['No', 'Nama', 'Alamat', 'Jenis Kelamin', 'Status', 'Hari & Tanggal', 'Waktu'];
+      const rows = adminRecords.map((r, i) => [i + 1, ...[r.nama, r.alamat, r.jk, r.status, r.hariTanggal, r.waktu].map(cell)]);
+      const text = '\uFEFF' + [headers, ...rows].map(r => r.join(',')).join('\r\n');
+      try {
+        await saveFile(`rekap-absensi-G354-${new Date().toLocaleDateString('sv-SE', { timeZone: TZ })}.csv`, text);
+        showToast('File CSV berhasil diunduh!');
+      } catch {
+        showToast('CSV gagal diunduh.', 'error');
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    // ==================== INISIALISASI ====================
+    document.addEventListener('DOMContentLoaded', () => {
+      updateClocks();
+      setInterval(updateClocks, 1000);
+      setInterval(() => { if (!document.hidden) loadAdminRecords(); }, 20000);
+      renderPesertaView();
+      if (!API_URL.startsWith('http')) showToast('Website belum terhubung ke Google Sheets.', 'error');
+      document.addEventListener('visibilitychange', () => {
+        const formOpen = !document.getElementById('profile-form-card').classList.contains('hidden');
+        if (!document.hidden && getProfile() && !formOpen) loadCheckinStatus();
+      });
+    });
+  </script>
+</body>
+</html>
